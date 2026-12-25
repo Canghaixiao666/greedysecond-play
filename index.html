@@ -170,11 +170,6 @@
     }
 
     var buildUrl = 'Build';
-    // v7：GitHub Pages 在本地网络只有 ~50 KB/s（21.5MB wasm 首载要 2 分钟）；默认走 gh-proxy.org 镜像（实测 ~2.5 MB/s，CORS *）。
-    // 仅 github.io 上启用；本机 8123 / E2E 8124 仍走同源相对 Build/；?direct=1 可强制直连（镜像挂了时用）。
-    if (/\.github\.io$/.test(location.hostname) && !/[?&]direct=1/.test(location.search || '')) {
-      buildUrl = 'https://gh-proxy.org/https://raw.githubusercontent.com/Canghaixiao666/greedysecond-play/main/Build';
-    }
     var loaderUrl = buildUrl + '/webgl.loader.js';
     var config = {
       dataUrl: buildUrl + '/webgl.data',
@@ -189,6 +184,17 @@
         if (type === 'error') showError(msg);
       }
     };
+
+    // v7：GitHub Pages 在本地网络只有 ~50 KB/s（21.5MB wasm 首载 ~2 分钟）→ 大文件改走 gh-proxy.org 镜像
+    // （实测 ~2.5 MB/s、CORS *）。loader 本体仍从 GitHub Pages 同源 <script> 加载（镜像给 octet-stream 会被 ORB 拦）；
+    // framework / data / wasm 由 loader 用 fetch 取（跨域 OK，wasm 的 MIME 不对会自动回退 arrayBuffer）。
+    // 仅 github.io 生效；本机 8123 / E2E 8124 仍走同源 Build/；?direct=1 强制直连。
+    if (/\.github\.io$/.test(location.hostname) && !/[?&]direct=1/.test(location.search || '')) {
+      var _mirror = 'https://gh-proxy.org/https://raw.githubusercontent.com/Canghaixiao666/greedysecond-play/main/Build/';
+      config.dataUrl = _mirror + config.dataUrl.split('/').pop();
+      config.frameworkUrl = _mirror + config.frameworkUrl.split('/').pop();
+      if (config.codeUrl) config.codeUrl = _mirror + config.codeUrl.split('/').pop();
+    }
 
     if (window.__GREEDY_TRACK_EV__) window.__GREEDY_TRACK_EV__({ name: 'load_start', ms: Date.now() - (window.__GREEDY_T0__ || Date.now()) });
     var script = document.createElement('script');
