@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#05060b">
+  <title>再贪一秒 · Greedy Second</title>
+  <style>
+    :root { --accent: #4be3ff; --hot: #ffd166; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #05060b; overflow: hidden;
+      -webkit-user-select: none; user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: none; overscroll-behavior: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #e8f4ff;
+    }
+    body { display: flex; align-items: center; justify-content: center; }
+    #stage {
+      position: relative;
+      width: min(100vw, calc(100vh * 9 / 16));
+      height: min(100vh, calc(100vw * 16 / 9));
+      background: #070810;
+      overflow: hidden;
+    }
+    @supports (height: 100dvh) {
+      #stage { width: min(100vw, calc(100dvh * 9 / 16)); height: min(100dvh, calc(100vw * 16 / 9)); }
+    }
+    #tuanjie-canvas {
+      display: block; width: 100%; height: 100%;
+      outline: none; background: #070810; touch-action: none;
+    }
+    #loading {
+      position: absolute; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; padding: 24px; text-align: center;
+      background: radial-gradient(circle at 50% 32%, #17284a 0%, #0a0e1a 55%, #05060b 100%);
+    }
+    #loading .kicker { font-size: 12px; letter-spacing: 0.32em; color: #7ea6c8; }
+    #loading .title { font-size: clamp(36px, 10vw, 64px); font-weight: 800; letter-spacing: 0.08em; color: #eaf5ff; }
+    #loading .sub { font-size: 13px; color: #8aa4bd; }
+    #loading .bar { width: min(240px, 62%); height: 6px; margin-top: 12px; border-radius: 99px; background: #1a2438; overflow: hidden; }
+    #loading #progress { width: 0%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #2c8dff, var(--accent)); transition: width 0.15s linear; }
+    #loading #status { font-size: 12px; color: #7e93ab; min-height: 1.4em; }
+    #err {
+      position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 20;
+      display: none; padding: 10px 12px; border-radius: 10px;
+      background: #3a1015; color: #ffb3b3; font-size: 12px; line-height: 1.5;
+      word-break: break-word; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="tuanjie-canvas" tabindex="-1"></canvas>
+  <div id="loading">
+    <div class="kicker">GREEDY SECOND · 太空版</div>
+    <div class="title">再贪一秒</div>
+    <div class="sub">3 分钟一局 · 贪得越久炸得越爽</div>
+    <div class="bar"><div id="progress"></div></div>
+    <div id="status">正在加载…</div>
+    <div class="sub" style="font-size:11px;color:#637a92;line-height:1.5">本页会匿名记录游玩数据（不含姓名、手机号），<br>仅用于改进游戏；继续即表示同意。</div>
+  </div>
+  <div id="uidTag" style="display:none;position:absolute;left:10px;top:8px;z-index:30;font-size:11px;color:#7ea6c8;background:#0a1220cc;padding:3px 8px;border-radius:6px"></div>
+  <div id="err"></div>
+</div>
+<script>
+  (function () {
+    var canvas = document.getElementById('tuanjie-canvas');
+    var loading = document.getElementById('loading');
+    var statusEl = document.getElementById('status');
+    var bar = document.getElementById('progress');
+    var errEl = document.getElementById('err');
+
+    // ---------------- 匿名埋点：匿名 uid + localStorage 队列 + 可选上报 ----------------
+    // 上报地址：?collect=https://... 或 window.GREEDY_INGEST_URL（POST JSON 批次）
+    (function () {
+      var LS_ID = 'greedy_anon_id';
+      var LS_Q = 'greedy_events_v1';
+      var uid = '';
+      try { uid = localStorage.getItem(LS_ID) || ''; } catch (e) { uid = ''; }
+      // v7：?uid=T-001 可指定测试号（试玩方案要求 12 位测试者与问卷对得上）；不写进 localStorage
+      var mu = /[?&]uid=([^&#]+)/.exec(location.search || '');
+      var uidFromUrl = '';
+      if (mu) { try { uidFromUrl = decodeURIComponent(mu[1]).slice(0, 32); } catch (e2) { uidFromUrl = ''; } }
+      if (uidFromUrl) { uid = uidFromUrl; }
+      else if (!uid) {
+        uid = 'g-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now().toString(36);
+        try { localStorage.setItem(LS_ID, uid); } catch (e) { }
+      }
+      var session = 's-' + Math.random().toString(36).slice(2, 8) + '-' + Date.now().toString(36);
+      var m = /[?&]collect=([^&#]+)/.exec(location.search || '');
+      var ingest = m ? decodeURIComponent(m[1]) : (window.GREEDY_INGEST_URL || '');
+      var queue = [];
+      try { queue = JSON.parse(localStorage.getItem(LS_Q) || '[]') || []; } catch (e) { queue = []; }
+      var sending = false;
+      function save() { try { localStorage.setItem(LS_Q, JSON.stringify(queue.slice(-2000))); } catch (e) { } }
+      function flush() {
+        if (!ingest || sending || queue.length === 0) return;
+        sending = true;
+        var batch = queue.slice(0, 200);
+        var body = JSON.stringify({ uid: uid, session: session, events: batch });
+        try {
+          fetch(ingest, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'bypass-tunnel-reminder': '1' }, body: body, keepalive: true })
+            .then(function (r) { sending = false; if (r && r.ok) { queue.splice(0, batch.length); save(); } })
+            .catch(function () { sending = false; });
+        } catch (e) { sending = false; }
+      }
+      window.__GREEDY_ANON_ID__ = uid;
+      window.__GREEDY_SESSION_ID__ = session;
+      window.__GREEDY_EVENTS__ = window.__GREEDY_EVENTS__ || [];
+      window.__GREEDY_TRACK__ = function (jsonStr) {
+        var ev;
+        try { ev = JSON.parse(jsonStr); } catch (e) { return; }
+        ev.uid = uid;
+        ev.session = session;
+        ev.ts = Date.now();
+        ev.page = location.pathname;
+        window.__GREEDY_EVENTS__.push(ev);
+        if (window.__GREEDY_EVENTS__.length > 3000) window.__GREEDY_EVENTS__.shift();
+        queue.push(ev);
+        if (queue.length > 2000) queue = queue.slice(-2000);
+        save();
+        if (queue.length >= 10) flush();
+      };
+      window.__GREEDY_DUMP__ = function () { return { uid: uid, session: session, events: window.__GREEDY_EVENTS__ }; };
+      window.__GREEDY_STORAGE_COUNT__ = function () {
+        try { return (JSON.parse(localStorage.getItem(LS_Q) || '[]') || []).length; } catch (e) { return -1; }
+      };
+      // v7（外审 Kimi P0#2）：加载/退出也要有事件——原来 Unity 就绪后才发首事件，加载失败/提前退出的人全消失。
+      var t0 = Date.now();
+      function track(ev) { try { window.__GREEDY_TRACK__(JSON.stringify(ev)); } catch (e) { } }
+      track({ name: 'page_open', schema: 2, build: 'v7', w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 });
+      window.__GREEDY_T0__ = t0;
+      window.__GREEDY_TRACK_EV__ = track;
+      if (uidFromUrl) {
+        var tag = document.getElementById('uidTag');
+        if (tag) { tag.style.display = 'block'; tag.textContent = '测试号 ' + uidFromUrl; }
+      }
+      window.addEventListener('pagehide', function () {
+        var st = window.__GREEDY_STATE__ || null;
+        var ev = { name: 'pagehide', ms: Date.now() - t0 };
+        if (st) {
+          ev.phase = st.phase; ev.t = st.time; ev.kills = st.kills; ev.run = st.run;
+          if (st.phase === 'Playing' || st.phase === 'Upgrade' || st.phase === 'ReviveOffer' || st.phase === 'AdPlaying') {
+            track({ name: 'run_abandon', phase: st.phase, t: st.time || 0, kills: st.kills || 0, run: st.run || 0, ms: Date.now() - t0 });
+          }
+        }
+        track(ev);
+        flush();
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') flush();
+      });
+      setInterval(flush, 3000);
+    })();
+
+    function showError(msg) {
+      window.__GREEDY_ERROR__ = String(msg);
+      if (window.__GREEDY_TRACK_EV__) window.__GREEDY_TRACK_EV__({ name: 'load_error', msg: String(msg).slice(0, 120) });
+      loading.style.display = 'none';
+      errEl.style.display = 'block';
+      errEl.textContent = '加载失败：' + msg;
+      console.error(msg);
+    }
+
+    var buildUrl = 'Build';
+    var loaderUrl = buildUrl + '/webgl.loader.js';
+    var config = {
+      dataUrl: buildUrl + '/webgl.data',
+      frameworkUrl: buildUrl + '/webgl.framework.js',
+      codeUrl: buildUrl + '/webgl.wasm',
+      streamingAssetsUrl: 'StreamingAssets',
+      companyName: "GreedySecond",
+      productName: "再贪一秒",
+      productVersion: "1.0",
+      showBanner: function (msg, type) {
+        console[type === 'error' ? 'error' : 'warn']('[Tuanjie] ' + msg);
+        if (type === 'error') showError(msg);
+      }
+    };
+
+    if (window.__GREEDY_TRACK_EV__) window.__GREEDY_TRACK_EV__({ name: 'load_start', ms: Date.now() - (window.__GREEDY_T0__ || Date.now()) });
+    var script = document.createElement('script');
+    script.src = loaderUrl;
+    script.onload = function () {
+      createTuanjieInstance(canvas, config, function (progress) {
+        bar.style.width = Math.round(progress * 100) + '%';
+        statusEl.textContent = '正在加载… ' + Math.round(progress * 100) + '%';
+      }).then(function (instance) {
+        window.unityInstance = instance;
+        loading.style.display = 'none';
+        document.documentElement.dataset.ready = '1';
+        if (window.__GREEDY_TRACK_EV__) window.__GREEDY_TRACK_EV__({ name: 'unity_ready', ms: Date.now() - (window.__GREEDY_T0__ || Date.now()) });
+        window.dispatchEvent(new CustomEvent('greedy-ready'));
+      }).catch(function (err) { showError(err && err.message ? err.message : err); });
+    };
+    script.onerror = function () { showError('加载器脚本失败: ' + loaderUrl); };
+    document.body.appendChild(script);
+  })();
+</script>
+</body>
+</html>
