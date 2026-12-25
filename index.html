@@ -104,7 +104,9 @@
         var batch = queue.slice(0, 200);
         var body = JSON.stringify({ uid: uid, session: session, events: batch });
         try {
-          fetch(ingest, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'bypass-tunnel-reminder': '1' }, body: body, keepalive: true })
+          var hdrs = { 'Content-Type': 'text/plain;charset=utf-8' };
+          if (ingest.indexOf('loca.lt') >= 0) hdrs['bypass-tunnel-reminder'] = '1';
+          fetch(ingest, { method: 'POST', headers: hdrs, body: body, keepalive: true })
             .then(function (r) { sending = false; if (r && r.ok) { queue.splice(0, batch.length); save(); } })
             .catch(function () { sending = false; });
         } catch (e) { sending = false; }
